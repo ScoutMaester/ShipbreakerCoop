@@ -2,7 +2,7 @@
 
 A co-op multiplayer mod for **Hardspace: Shipbreaker** (Steam). One player hosts their bay, friends join through Steam, and everyone takes apart the same ship together.
 
-**Status:** experimental. Current version: **0.5.2**. Everyone in a session needs the same mod version and game version.
+**Status:** experimental. Current version: **0.5.4**. Everyone in a session needs the same mod version and game version.
 
 **Download:** see [Releases](https://github.com/ScoutMaester/ShipbreakerCoop/releases).
 

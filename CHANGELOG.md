@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.4
+
+- Fixed: cut points a friend melted with the stinger often stayed on their screen, even though the piece was already loose for the host. A lookup of a destroyed part removed its record before the host had announced it.
+- Fixed: things a friend threw or let go of slowed to a crawl a moment later. The host kept steering them toward the last reported position after the updates stopped.
+- While the host is in the hab, on the shift summary or loading, friends now wait for the next ship instead of staying on the old one.
+- Fixed: the 0.5.2 download on GitHub called itself 0.5.3 and showed other players as simple figures instead of astronauts. A half-finished change to load the model from a separate file had been included by mistake. The Nexus download was not affected.
+- Thanks to the player who tracked down the first two bugs and sent fixes.
+- Works with 0.5.2 and 0.5.3, but the fixes need the host on 0.5.4, so update everyone.
+
 ## 0.5.2
 
 - New: power breaker boxes and pickups (oxygen and fuel canisters, medkits, coolant cans, fuses) are shared too, as are other one-time objects on the ship. Refills, damage, money and achievements stay with the player who pressed the button.

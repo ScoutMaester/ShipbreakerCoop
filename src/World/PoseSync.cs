@@ -25,7 +25,8 @@ namespace ShipbreakerCoop
         private const float kSnapAngle = 50f;
         private const float kPosGain = 6f;
         private const float kRotGain = 6f;
-        private const float kStale = 0.75f;
+        private const float kMaxLead = 0.25f;      // how far past the last update a moving body is predicted
+        private const float kUnknownHold = 0.75f;  // how long a moving update waits for a piece that isn't here yet
 
         private sealed class Target
         {
@@ -575,19 +576,24 @@ namespace ShipbreakerCoop
             {
                 Target t = kv.Value;
                 float age = now - t.Time;
-                if (!t.Rest && age > kStale)
-                {
-                    mRemoveTargets.Add(kv.Key);
-                    continue;
-                }
                 if (!NetRegistry.TryGetPart(kv.Key, out StructurePart part))
                 {
                     // The piece may not exist yet (its split runs next physics step); keep it a little while.
-                    if (age > (t.Rest ? 3f : kStale))
+                    if (age > (t.Rest ? 3f : kUnknownHold))
                     {
                         mRemoveTargets.Add(kv.Key);
                         SyncStats.Add("poseUnknownPart");
                     }
+                    continue;
+                }
+                if (!t.Rest && age > kMaxLead)
+                {
+                    // No newer update, and we don't predict further ahead than this. Stop steering and let
+                    // our own physics carry the body on at the speed it has. Steering on toward the old
+                    // spot pulled it back: whatever a friend threw or let go of braked to a crawl on the
+                    // host within half a second of them releasing it, for everyone.
+                    mRemoveTargets.Add(kv.Key);
+                    SyncStats.Add("poseCoast");
                     continue;
                 }
                 Rigidbody rb = GameInfo.BodyOf(part);
@@ -644,7 +650,7 @@ namespace ShipbreakerCoop
                     return t.Rest;
                 }
             }
-            float lead = t.Rest ? 0f : Mathf.Min(age, 0.25f);
+            float lead = t.Rest ? 0f : Mathf.Min(age, kMaxLead);
             Vector3 partPos = t.Pos + t.Vel * lead;
             Quaternion partRot = t.Rot;
             float angSpeed = t.AngVel.magnitude;

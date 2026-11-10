@@ -320,6 +320,7 @@ namespace ShipbreakerCoop
                 Leave("Starting a new session");
             }
             Saves.SaveBackup.BeforeSession("hosting co-op");
+            Ship.Reset(); // start from a clean slate even if an earlier attempt to host failed half way
             Role = Role.Host;
             MyIndex = 0;
             mNames.Clear();

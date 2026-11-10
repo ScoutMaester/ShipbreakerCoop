@@ -114,31 +114,34 @@ namespace ShipbreakerCoop
             }
         }
 
-        /// <summary>
-        /// The packed model ships as a data file next to the DLL (AstronautModel.bin), so the DLL itself contains
-        /// only code built from the published source. Without the file, players are drawn as simple figures.
-        /// </summary>
-        private static byte[] ReadModelFile()
+        /// <summary>The packed model is embedded in the DLL. A build made without it draws players as simple figures.</summary>
+        private static byte[] ReadEmbeddedModel()
         {
-            string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? ".";
-            string path = Path.Combine(dir, AvatarData.FileName);
-            if (!File.Exists(path))
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(AvatarData.ResourceName))
             {
-                Fail("the astronaut model file (" + AvatarData.FileName + ") isn't next to the mod's DLL");
-                return null;
+                if (s == null)
+                {
+                    Fail("the astronaut model isn't included in this build");
+                    return null;
+                }
+                var blob = new byte[s.Length];
+                int got = 0;
+                while (got < blob.Length)
+                {
+                    int n = s.Read(blob, got, blob.Length - got);
+                    if (n <= 0)
+                    {
+                        break;
+                    }
+                    got += n;
+                }
+                return blob;
             }
-            var info = new FileInfo(path);
-            if (info.Length < 8 || info.Length > 8 * 1024 * 1024)
-            {
-                Fail("the astronaut model file has the wrong size");
-                return null;
-            }
-            return File.ReadAllBytes(path);
         }
 
         private static void Load()
         {
-            byte[] blob = ReadModelFile();
+            byte[] blob = ReadEmbeddedModel();
             if (blob == null)
             {
                 return;

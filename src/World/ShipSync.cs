@@ -43,6 +43,8 @@ namespace ShipbreakerCoop
         private float mHostShipAvailableSince;
         private ShipPreview mHostPreview;
         private int mTransferCounter;
+        private bool mShiftOpen;
+        private bool mShiftKnown;
 
         // Client state
         private int mRxTransfer = -1;
@@ -83,6 +85,7 @@ namespace ShipbreakerCoop
         {
             mHostShipAvailable = false;
             mHostPreview = null;
+            mShiftKnown = false;
             mPending.Clear();
             mRxTransfer = -1;
             mRxData = null;
@@ -128,7 +131,7 @@ namespace ShipbreakerCoop
         private void HostTick()
         {
             ProcessPendingSnapshots();
-            bool available = GameInfo.ShipReady && HostSessionAllowed(out _);
+            bool available = HostInShift() && GameInfo.ShipReady && HostSessionAllowed(out _);
             ShipPreview preview = ModuleService.Instance?.CurrentShipPreview;
             if (available && mHostShipAvailable && preview != mHostPreview)
             {
@@ -169,6 +172,38 @@ namespace ShipbreakerCoop
             {
                 SendSnapshot(batch, full: true);
             }
+        }
+
+        /// <summary>
+        /// True while the host is actually working a shift. In the hab, on the shift summary and while loading,
+        /// the last ship can still be loaded in the background; friends wait for the next shift instead of being
+        /// kept on (or sent) that one. Pausing, cutscenes and the death screen don't change the answer.
+        /// </summary>
+        private bool HostInShift()
+        {
+            switch (GameSession.CurrentGameState)
+            {
+                case GameSession.GameState.Gameplay:
+                    mShiftOpen = true;
+                    break;
+                case GameSession.GameState.None:
+                case GameSession.GameState.LoadingInProgress:
+                case GameSession.GameState.LoadingComplete:
+                case GameSession.GameState.GameComplete:
+                case GameSession.GameState.Hab:
+                    mShiftOpen = false;
+                    break;
+                default:
+                    if (!mShiftKnown)
+                    {
+                        // Started hosting from a pause menu. In a bay that counts as in a shift; the pause
+                        // menu of the hab does not (the bay stays loaded behind the hab, so InBay is true there).
+                        mShiftOpen = GameInfo.InBay && GameSession.PrevGameState != GameSession.GameState.Hab;
+                    }
+                    break;
+            }
+            mShiftKnown = true;
+            return mShiftOpen;
         }
 
         private static string SafeShipName(ShipPreview p)

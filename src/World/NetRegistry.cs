@@ -111,15 +111,18 @@ namespace ShipbreakerCoop
             return sEverAssigned.Contains(id);
         }
 
+        /// <summary>
+        /// Looks a part up by id. A part the game has destroyed counts as missing, but its record stays until
+        /// CollectDestroyed takes it. On the host that collection is what tells everyone else the part is gone,
+        /// so a lookup must never remove the record first. (It used to: any lookup between the part being
+        /// destroyed and the next collection lost the announcement, and friends kept seeing cut points they
+        /// had already melted.)
+        /// </summary>
         public static bool TryGetPart(uint id, out StructurePart part)
         {
-            if (sById.TryGetValue(id, out part))
+            if (sById.TryGetValue(id, out part) && part != null)
             {
-                if (part != null)
-                {
-                    return true;
-                }
-                RemoveId(id);
+                return true;
             }
             part = null;
             return false;
@@ -164,7 +167,10 @@ namespace ShipbreakerCoop
             return false;
         }
 
-        /// <summary>Host: collect ids whose part has been destroyed since the last call.</summary>
+        /// <summary>
+        /// Collect (and forget) the ids whose part has been destroyed since the last call. The host sends the
+        /// result to everyone; clients call it only to keep the registry tidy.
+        /// </summary>
         public static void CollectDestroyed(List<uint> into)
         {
             foreach (KeyValuePair<uint, StructurePart> kv in sById)

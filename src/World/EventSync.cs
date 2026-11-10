@@ -71,6 +71,7 @@ namespace ShipbreakerCoop
         private EntityQuery mExplodingQuery;
         private World mExplodingQueryWorld;
         private float mNextDestroyPoll;
+        private float mNextClientPrune;
 
         // Reflection into HierarchyProcessor
         private static FieldInfo sQueuedSplitBuffer;
@@ -1158,6 +1159,13 @@ namespace ShipbreakerCoop
         private void ClientTick()
         {
             ClientApplyGlow();
+            if (Time.unscaledTime >= mNextClientPrune)
+            {
+                mNextClientPrune = Time.unscaledTime + 2f;
+                mDestroyed.Clear();
+                NetRegistry.CollectDestroyed(mDestroyed); // just forget parts that no longer exist here
+                mDestroyed.Clear();
+            }
             if (mPendingByInstance.Count > 0)
             {
                 List<int> stale = null;

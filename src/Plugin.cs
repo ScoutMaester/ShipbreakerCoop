@@ -12,7 +12,7 @@ namespace ShipbreakerCoop
     {
         public const string Guid = "com.shipbreakercoop.mod";
         public const string Name = "Shipbreaker Co-op";
-        public const string Version = "0.5.3";
+        public const string Version = "0.5.4";
 
         /// <summary>Bumped whenever the wire format changes. Host and clients must match.</summary>
         public const int ProtocolVersion = 6;
