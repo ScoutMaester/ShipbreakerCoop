@@ -70,7 +70,7 @@ namespace ShipbreakerCoop
             go.hideFlags = HideFlags.HideAndDontSave;
             go.AddComponent<CoopManager>();
 
-            Log.LogInfo($"{Name} {Version} loaded (protocol {ProtocolVersion}). Press {MenuKey.Value} in game to open the co-op window.");
+            Log.LogInfo($"{Name} {Version} loaded (protocol {ProtocolVersion}). Press {MenuKey.Value}, or click both sticks on a gamepad, in game to open the co-op window.");
         }
 
         internal static void Verbose(string msg)

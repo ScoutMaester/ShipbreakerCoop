@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
 using BBI.Unity.Game;
+using BepInEx.Configuration;
 using UnityEngine;
 
 namespace ShipbreakerCoop
 {
-    /// <summary>The F7 window, status line and notifications (IMGUI so it needs no game assets).</summary>
+    /// <summary>The co-op window, status line and notifications (IMGUI so it needs no game assets).</summary>
     internal sealed class CoopWindow
     {
         private const int kWindowId = 0x5B0C0;
@@ -19,6 +20,11 @@ namespace ShipbreakerCoop
         private GUIStyle mHud;
         private GUIStyle mToast;
         private GUIStyle mSmall;
+        private readonly List<KeyValuePair<string, Action>> mPadControls = new List<KeyValuePair<string, Action>>();
+        private string mPadFocus;
+        private int mPadHeld;
+        private const int kPadChord = 1, kPadA = 2, kPadB = 4, kPadUp = 8, kPadDown = 16;
+        private static readonly Color kPadFocusColor = new Color(1f, 0.75f, 0.3f);
 
         public CoopWindow(CoopManager mgr)
         {
@@ -29,9 +35,14 @@ namespace ShipbreakerCoop
 
         public void Update()
         {
-            if (Input.GetKeyDown(CoopPlugin.MenuKey.Value))
+            int pressed = ReadPad();
+            if (Input.GetKeyDown(CoopPlugin.MenuKey.Value) || (pressed & kPadChord) != 0)
             {
                 SetVisible(!mVisible);
+            }
+            else if (mVisible && PadNavigates)
+            {
+                UpdatePad(pressed);
             }
             if (mVisible)
             {
@@ -48,6 +59,113 @@ namespace ShipbreakerCoop
             }
         }
 
+        /// <summary>The pad controls that went down since the last frame, on any attached pad. Edges are taken per frame here rather than
+        /// from InControl's WasPressed, which holds for an input tick and so can repeat across frames. Every pad is read, not
+        /// InputManager.ActiveDevice, because that switches to a pad only on the frame of its first input, which would swallow a first chord.</summary>
+        private int ReadPad()
+        {
+            if (!InControl.InputManager.IsSetup)
+            {
+                return 0;
+            }
+            int held = 0;
+            var pads = InControl.InputManager.ActiveDevices;
+            for (int i = 0; i < pads.Count; i++)
+            {
+                InControl.InputDevice pad = pads[i];
+                held |= (pad.LeftStickButton.IsPressed && pad.RightStickButton.IsPressed ? kPadChord : 0)
+                    | (pad.Action1.IsPressed ? kPadA : 0)
+                    | (pad.Action2.IsPressed ? kPadB : 0)
+                    | (pad.DPadUp.IsPressed ? kPadUp : 0)
+                    | (pad.DPadDown.IsPressed ? kPadDown : 0);
+            }
+            int pressed = held & ~mPadHeld;
+            mPadHeld = held;
+            return pressed;
+        }
+
+        /// <summary>Only in a bay: at the title screen the game's own menu takes the same A, B and d-pad presses.</summary>
+        private static bool PadNavigates => GameSession.CurrentGameState == GameSession.GameState.Gameplay;
+
+        /// <summary>Runs the focused control's action here, outside OnGUI, so the layout never changes between its Layout and Repaint passes.
+        /// Focus is a label, not a position, because an action or the session can swap the layout under it; a focused control that
+        /// left the window leaves nothing focused rather than moving the highlight onto a control the player did not choose.</summary>
+        private void UpdatePad(int pressed)
+        {
+            int at = mPadControls.FindIndex(c => c.Key == mPadFocus);
+            if (at < 0)
+            {
+                mPadFocus = null;
+            }
+            if ((pressed & kPadB) != 0)
+            {
+                SetVisible(false);
+            }
+            else if ((pressed & kPadDown) != 0)
+            {
+                MovePadFocus(true, at);
+            }
+            else if ((pressed & kPadUp) != 0)
+            {
+                MovePadFocus(false, at);
+            }
+            else if ((pressed & kPadA) != 0 && at >= 0)
+            {
+                mPadControls[at].Value?.Invoke();
+            }
+        }
+
+        private void MovePadFocus(bool down, int from)
+        {
+            int count = mPadControls.Count;
+            int step = down ? 1 : count - 1;
+            int at = from < 0 ? (down ? count - 1 : 0) : from;
+            for (int i = 0; i < count; i++)
+            {
+                at = (at + step) % count;
+                if (mPadControls[at].Value != null)
+                {
+                    mPadFocus = mPadControls[at].Key;
+                    return;
+                }
+            }
+        }
+
+        private bool PadFocus(string label, Action act)
+        {
+            if (Event.current.type == EventType.Repaint)
+            {
+                mPadControls.Add(new KeyValuePair<string, Action>(label, GUI.enabled ? act : null));
+            }
+            return label == mPadFocus;
+        }
+
+        private void Button(string label, Action act, params GUILayoutOption[] options)
+        {
+            Color prev = GUI.color;
+            if (PadFocus(label, act))
+            {
+                GUI.color = kPadFocusColor;
+            }
+            bool clicked = GUILayout.Button(label, options);
+            GUI.color = prev;
+            if (clicked)
+            {
+                act();
+            }
+        }
+
+        private void Toggle(ConfigEntry<bool> entry, string label)
+        {
+            Color prev = GUI.color;
+            if (PadFocus(label, () => entry.Value = !entry.Value))
+            {
+                GUI.color = kPadFocusColor;
+            }
+            entry.Value = GUILayout.Toggle(entry.Value, label);
+            GUI.color = prev;
+        }
+
         private void SetVisible(bool visible)
         {
             if (visible == mVisible)
@@ -57,6 +175,8 @@ namespace ShipbreakerCoop
             mVisible = visible;
             if (visible)
             {
+                mPadFocus = null;
+                mPadControls.Clear();
                 mPrevLock = Cursor.lockState;
                 mPrevVisible = Cursor.visible;
             }
@@ -118,7 +238,7 @@ namespace ShipbreakerCoop
             {
                 return;
             }
-            string text = "CO-OP  " + mMgr.Status + "   [" + CoopPlugin.MenuKey.Value + "]";
+            string text = "CO-OP  " + mMgr.Status + "   [" + CoopPlugin.MenuKey.Value + " / L3+R3]";
             if (CareerSync.ClientActive && !string.IsNullOrEmpty(mMgr.Career.HostMoneyText))
             {
                 text += "     Host's account - " + mMgr.Career.HostMoneyText;
@@ -145,6 +265,10 @@ namespace ShipbreakerCoop
         private void DrawWindow(int id)
         {
             SteamNet net = mMgr.Net;
+            if (Event.current.type == EventType.Repaint)
+            {
+                mPadControls.Clear();
+            }
             GUILayout.Label("Status: " + mMgr.Status);
             GUILayout.Space(4f);
 
@@ -177,10 +301,7 @@ namespace ShipbreakerCoop
             GUILayout.Space(4f);
             bool allowed = ShipSync.HostSessionAllowed(out string why);
             GUI.enabled = allowed;
-            if (GUILayout.Button("Host co-op session", GUILayout.Height(32f)))
-            {
-                mMgr.StartHosting();
-            }
+            Button("Host co-op session", mMgr.StartHosting, GUILayout.Height(32f));
             GUI.enabled = true;
             if (!allowed)
             {
@@ -194,19 +315,10 @@ namespace ShipbreakerCoop
         {
             GUILayout.BeginHorizontal();
             GUI.enabled = mMgr.Net.LobbyId.IsValid();
-            if (GUILayout.Button("Invite friends", GUILayout.Height(28f)))
-            {
-                mMgr.Net.OpenInviteDialog();
-            }
-            if (GUILayout.Button("Re-send ship", GUILayout.Height(28f)))
-            {
-                mMgr.Ship.HostResyncAll();
-            }
+            Button("Invite friends", mMgr.Net.OpenInviteDialog, GUILayout.Height(28f));
+            Button("Re-send ship", mMgr.Ship.HostResyncAll, GUILayout.Height(28f));
             GUI.enabled = true;
-            if (GUILayout.Button("Stop hosting", GUILayout.Height(28f)))
-            {
-                mMgr.Leave("Host stopped");
-            }
+            Button("Stop hosting", () => mMgr.Leave("Host stopped"), GUILayout.Height(28f));
             GUILayout.EndHorizontal();
             GUILayout.Space(6f);
             GUILayout.Label("Players", GUI.skin.box);
@@ -239,15 +351,9 @@ namespace ShipbreakerCoop
             GUILayout.BeginHorizontal();
             if (mMgr.MyWorld == WorldState.Failed || mMgr.MyWorld == WorldState.Synced)
             {
-                if (GUILayout.Button(mMgr.MyWorld == WorldState.Failed ? "Retry loading ship" : "Reload host's ship", GUILayout.Height(28f)))
-                {
-                    mMgr.Ship.ClientRequestReload();
-                }
+                Button(mMgr.MyWorld == WorldState.Failed ? "Retry loading ship" : "Reload host's ship", mMgr.Ship.ClientRequestReload, GUILayout.Height(28f));
             }
-            if (GUILayout.Button("Leave session", GUILayout.Height(28f)))
-            {
-                mMgr.Leave("Player left");
-            }
+            Button("Leave session", () => mMgr.Leave("Player left"), GUILayout.Height(28f));
             GUILayout.EndHorizontal();
             if (!GameInfo.IsFreePlay || !GameInfo.InBay)
             {
@@ -259,31 +365,29 @@ namespace ShipbreakerCoop
         {
             GUILayout.Space(8f);
             GUILayout.Label("Options", GUI.skin.box);
-            CoopPlugin.ShowNameTags.Value = GUILayout.Toggle(CoopPlugin.ShowNameTags.Value, " Show name tags");
-            CoopPlugin.ShowHud.Value = GUILayout.Toggle(CoopPlugin.ShowHud.Value, " Show status line");
-            CoopPlugin.KeepWorldRunningWhenPaused.Value = GUILayout.Toggle(CoopPlugin.KeepWorldRunningWhenPaused.Value, " Keep the world running when I pause (co-op only)");
-            CoopPlugin.CareerRulesForFriends.Value = GUILayout.Toggle(CoopPlugin.CareerRulesForFriends.Value, " Shared career (friends use the host's upgrades and money)");
+            Toggle(CoopPlugin.ShowNameTags, " Show name tags");
+            Toggle(CoopPlugin.ShowHud, " Show status line");
+            Toggle(CoopPlugin.KeepWorldRunningWhenPaused, " Keep the world running when I pause (co-op only)");
+            Toggle(CoopPlugin.CareerRulesForFriends, " Shared career (friends use the host's upgrades and money)");
             GUILayout.Label("    " + mMgr.Career.Status, mSmall);
-            if (CareerSync.ClientDead && GUILayout.Button("Respawn (use this if the death screen doesn't let you continue)"))
+            if (CareerSync.ClientDead)
             {
-                CareerSync.ForceRespawn();
+                Button("Respawn (use this if the death screen doesn't let you continue)", CareerSync.ForceRespawn);
             }
-            CoopPlugin.UseAstronautModel.Value = GUILayout.Toggle(CoopPlugin.UseAstronautModel.Value, " Show players as astronauts (off: simple figures)");
-            CoopPlugin.BackupSaves.Value = GUILayout.Toggle(CoopPlugin.BackupSaves.Value, " Back up my saves automatically");
+            Toggle(CoopPlugin.UseAstronautModel, " Show players as astronauts (off: simple figures)");
+            Toggle(CoopPlugin.BackupSaves, " Back up my saves automatically");
             GUILayout.BeginHorizontal();
             GUILayout.Label("    Last backup: " + Saves.SaveBackup.LastResult, mSmall);
-            if (GUILayout.Button("Open backups folder", GUILayout.Width(170f)))
-            {
-                Saves.SaveBackup.OpenFolder();
-            }
+            Button("Open backups folder", Saves.SaveBackup.OpenFolder, GUILayout.Width(170f));
             GUILayout.EndHorizontal();
-            CoopPlugin.VerboseLogging.Value = GUILayout.Toggle(CoopPlugin.VerboseLogging.Value, " Detailed logging (for bug reports)");
+            Toggle(CoopPlugin.VerboseLogging, " Detailed logging (for bug reports)");
         }
 
         private void DrawFooter()
         {
             GUILayout.Space(6f);
-            GUILayout.Label($"Press {CoopPlugin.MenuKey.Value} to close. Log: BepInEx/LogOutput.log", mSmall);
+            string keys = PadNavigates ? "D-pad: choose   A: select   B, L3+R3" : "L3+R3";
+            GUILayout.Label($"{keys} or {CoopPlugin.MenuKey.Value}: close   Log: BepInEx/LogOutput.log", mSmall);
             GUI.DragWindow();
         }
     }
