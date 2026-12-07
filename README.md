@@ -33,6 +33,7 @@ Already using BepInEx 5 (x64)? Use the "PluginOnly" zip instead.
 
 - **Host:** load into a bay (Free Play or your own Career shift), press **F7**, click "Host co-op session", then "Invite friends".
 - **Friends:** start Free Play with any ship, then accept the invite. The host's ship replaces yours.
+- **Gamepad:** click both sticks (L3+R3) to open or close the window. In a bay, the D-pad moves between the buttons, A presses the highlighted one and B closes the window.
 
 The full player guide is in [`README_ShipbreakerCoop.txt`](https://github.com/ScoutMaester/ShipbreakerCoop/releases), which comes with every release zip.
 
