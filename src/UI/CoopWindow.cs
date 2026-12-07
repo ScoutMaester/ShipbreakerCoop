@@ -20,9 +20,8 @@ namespace ShipbreakerCoop
         private GUIStyle mHud;
         private GUIStyle mToast;
         private GUIStyle mSmall;
-        private readonly List<Action> mPadActions = new List<Action>();
-        private int mPadNext;
-        private int mPadFocus;
+        private readonly List<KeyValuePair<string, Action>> mPadControls = new List<KeyValuePair<string, Action>>();
+        private string mPadFocus;
         private int mPadHeld;
         private const int kPadChord = 1, kPadA = 2, kPadB = 4, kPadUp = 8, kPadDown = 16;
         private static readonly Color kPadFocusColor = new Color(1f, 0.75f, 0.3f);
@@ -88,58 +87,63 @@ namespace ShipbreakerCoop
         /// <summary>Only in a bay: at the title screen the game's own menu takes the same A, B and d-pad presses.</summary>
         private static bool PadNavigates => GameSession.CurrentGameState == GameSession.GameState.Gameplay;
 
-        /// <summary>Runs the focused control's action here, outside OnGUI, so the layout never changes between its Layout and Repaint passes.</summary>
+        /// <summary>Runs the focused control's action here, outside OnGUI, so the layout never changes between its Layout and Repaint passes.
+        /// Focus is a label, not a position, because an action or the session can swap the layout under it; a focused control that
+        /// left the window leaves nothing focused rather than moving the highlight onto a control the player did not choose.</summary>
         private void UpdatePad(int pressed)
         {
-            int count = mPadActions.Count;
+            int at = mPadControls.FindIndex(c => c.Key == mPadFocus);
+            if (at < 0)
+            {
+                mPadFocus = null;
+            }
             if ((pressed & kPadB) != 0)
             {
                 SetVisible(false);
             }
             else if ((pressed & kPadDown) != 0)
             {
-                MovePadFocus(true, count);
+                MovePadFocus(true, at);
             }
             else if ((pressed & kPadUp) != 0)
             {
-                MovePadFocus(false, count);
+                MovePadFocus(false, at);
             }
-            else if ((pressed & kPadA) != 0 && mPadFocus >= 0 && mPadFocus < count)
+            else if ((pressed & kPadA) != 0 && at >= 0)
             {
-                mPadActions[mPadFocus]?.Invoke();
+                mPadControls[at].Value?.Invoke();
             }
         }
 
-        /// <summary>Steps to the next control that is enabled; the first press after opening lands on the first or last one.</summary>
-        private void MovePadFocus(bool down, int count)
+        private void MovePadFocus(bool down, int from)
         {
+            int count = mPadControls.Count;
             int step = down ? 1 : count - 1;
-            int at = mPadFocus < 0 ? (down ? count - 1 : 0) : Math.Min(mPadFocus, count - 1);
+            int at = from < 0 ? (down ? count - 1 : 0) : from;
             for (int i = 0; i < count; i++)
             {
                 at = (at + step) % count;
-                if (mPadActions[at] != null)
+                if (mPadControls[at].Value != null)
                 {
-                    mPadFocus = at;
+                    mPadFocus = mPadControls[at].Key;
                     return;
                 }
             }
         }
 
-        private bool PadFocus(Action act)
+        private bool PadFocus(string label, Action act)
         {
-            int index = mPadNext++;
             if (Event.current.type == EventType.Repaint)
             {
-                mPadActions.Add(GUI.enabled ? act : null);
+                mPadControls.Add(new KeyValuePair<string, Action>(label, GUI.enabled ? act : null));
             }
-            return index == mPadFocus;
+            return label == mPadFocus;
         }
 
         private void Button(string label, Action act, params GUILayoutOption[] options)
         {
             Color prev = GUI.color;
-            if (PadFocus(act))
+            if (PadFocus(label, act))
             {
                 GUI.color = kPadFocusColor;
             }
@@ -154,7 +158,7 @@ namespace ShipbreakerCoop
         private void Toggle(ConfigEntry<bool> entry, string label)
         {
             Color prev = GUI.color;
-            if (PadFocus(() => entry.Value = !entry.Value))
+            if (PadFocus(label, () => entry.Value = !entry.Value))
             {
                 GUI.color = kPadFocusColor;
             }
@@ -171,8 +175,8 @@ namespace ShipbreakerCoop
             mVisible = visible;
             if (visible)
             {
-                mPadFocus = -1;
-                mPadActions.Clear();
+                mPadFocus = null;
+                mPadControls.Clear();
                 mPrevLock = Cursor.lockState;
                 mPrevVisible = Cursor.visible;
             }
@@ -261,10 +265,9 @@ namespace ShipbreakerCoop
         private void DrawWindow(int id)
         {
             SteamNet net = mMgr.Net;
-            mPadNext = 0;
             if (Event.current.type == EventType.Repaint)
             {
-                mPadActions.Clear();
+                mPadControls.Clear();
             }
             GUILayout.Label("Status: " + mMgr.Status);
             GUILayout.Space(4f);
